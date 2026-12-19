@@ -2,7 +2,16 @@
 
 #include "./journal.hpp"
 
+// Finished code
+// Added to compile for verification against possible changes
+//   and namespace collisions
 #include "./image/data.hpp"
+#include "./utility/checksum.hpp"
+
+// In development, with std support libraries
+#include <bitset>
+#include <algorithm>
+#include "./utility/bit_stream.hpp"
 
 int main(
 	[[maybe_unused]] int argc,
@@ -14,21 +23,19 @@ int main(
 
 	// Basic test of development code
 
-	Image::Data<std::uint16_t> mem( 4, 2, 1 );
+	Utility::Bitstream::Write wbit;
 
-	{
-		std::vector<std::uint16_t> image{ 1, 2, 3, 4, 5, 6, 7, 8 };
-		mem.set_data( image );
-	}
+	std::uint32_t const mask = ( 1 << 30 ) + 0b100 + 1;
 
-	auto const [bits, f_integer] = mem.datatype();
-	std::cout << "Data format: " << bits + 0 << " : " << f_integer << '\n';
+	// Test correct handling of bitstream buffer with 32+ bit data
+	for ( std::uint8_t i{ 0 }; i < 8; ++i )
+		wbit.bits( mask, 31 );
 
-	auto copy = mem.get_data();
+	auto data = wbit.data_access();
+	std::reverse( data.begin(), data.end() );
 
-	std::cout << "Copy: " << copy.size() << '\n';
-
-	std::cout << "Data[4]: " << copy[4] + 0 << '\n';
+	for ( auto line : data )
+		std::cout << std::bitset<8>( line ) << '\n';
 
 	return EXIT_SUCCESS;
 };

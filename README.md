@@ -28,4 +28,7 @@ Load image: :red_square:\
 Prefix code: :red_square:\
 Save image: :red_square:
 
-Data container: :green_square:
+Bit stream: :yellow_square:
+
+Data container: :green_square:\
+Check sum: :green_square:
