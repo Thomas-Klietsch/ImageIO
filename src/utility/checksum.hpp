@@ -1,0 +1,52 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace Utility::Checksum {
+
+	// Returns a valid value if checksum can be calculated.
+	std::optional<std::uint32_t> Adler32(
+		std::vector<std::uint8_t> const& data,
+		std::uint64_t const start,
+		std::uint64_t const length
+	) {
+		if ( start > data.size() || start + length > data.size() )
+			return std::nullopt;
+
+		constexpr std::uint32_t MOD_ADLER = 65521; // Largest prime number smaller than 2^16
+
+		std::uint32_t sum1{ 1 };
+		std::uint32_t sum2{ 0 };
+
+		for ( std::uint64_t index{ 0 }; index < length; ++index ) {
+			sum1 = ( sum1 + data[start + index] ) % MOD_ADLER;
+			sum2 = ( sum1 + sum2 ) % MOD_ADLER;
+		}
+
+		return ( sum2 << 16 ) | sum1;
+	};
+
+	// Returns a valid value if checksum can be calculated.
+	std::optional<std::uint32_t> CRC32(
+		std::vector<std::uint8_t> const& data,
+		std::uint64_t const start,
+		std::uint64_t const length
+	) {
+		if ( start > data.size() || start + length > data.size() )
+			return std::nullopt;
+
+		std::uint32_t result{ 0xFFFFFFFF };
+
+		// CRC32 with no lookup table.
+		for ( std::uint64_t index{ 0 }; index < length; ++index ) {
+			std::uint32_t temp = ( result ^ data[index + start] ) & 0xFF;
+			for ( std::uint8_t i{ 0 }; i < 8; ++i )
+				temp = temp & 1 ? ( temp >> 1 ) ^ 0xEDB88320 : temp >> 1;
+			result = temp ^ ( result >> 8 );
+		}
+		return result ^ 0xFFFFFFFF;
+	};
+
+};
