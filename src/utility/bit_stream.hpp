@@ -1,3 +1,20 @@
+// Copyright (c) 2026 Thomas Klietsch, all rights reserved.
+//
+// Licensed under the GNU Lesser General Public License, version 3.0 or later
+//
+// This program is free software: you can redistribute it and/or
+// modify it under the terms of the GNU Lesser General Public License
+// as published by the Free Software Foundation, either version 3 of
+// the License, or ( at your option ) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.See the
+// GNU Lesser General Public License for more details.
+//
+// You should have received a copy of the GNU Lesser General
+// Public License along with this program.If not, see < https://www.gnu.org/licenses/>.
+
 #pragma once
 
 #include <cstdint>
@@ -5,29 +22,59 @@
 
 namespace Utility::Bitstream {
 
-	// class Read final {
+	class Read final {
 
-	// private:
+	private:
 
-	// 	std::vector<std::uint8_t> const data;
-	// 	std::uint64_t const n_data_bits;
+		std::vector<std::uint8_t> const data;
+		// std::uint64_t const n_data_bits;
 
-	// public:
+		std::uint32_t const n_byte;
+		std::uint32_t byte_index{ 0 };
 
-	// 	Read(
-	// 		std::vector<std::uint8_t> const& data,
-	// 		std::uint64_t const n_data_bits
-	// 	)
-	// 		: data( std::move( data ) )
-	// 		, n_data_bits( n_data_bits )
-	// 	{};
+		std::uint64_t buffer{ 0 }; // Must have more bits than output data
+		std::uint8_t c_buffer_bits{ 0 };
 
-	// 	// Returns zeroes if accessing outside scope
-	// 	std::uint32_t bits(
-	// 		std::uint8_t const n_bits
-	// 	) {};
+	public:
 
-	// };
+		Read(
+			std::vector<std::uint8_t> const& a_data//,
+			// std::uint64_t const n_data_bits
+		)
+			: data( a_data )
+			// , n_data_bits( n_data_bits )
+			, n_byte( data.size() )
+		{};
+
+		// Returns zeroes if accessing outside scope
+		std::uint32_t bits(
+			std::uint8_t const a_bits
+		) {
+			// No data, or invalid data
+			if ( a_bits == 0 || a_bits > 32 )
+				return 0;
+
+			while ( c_buffer_bits < a_bits ) {
+				// Add shifted byte, then increment byte_index
+				buffer |= static_cast<std::uint64_t>( byte_index < n_byte ? data[byte_index++] : 0 ) << c_buffer_bits;
+				c_buffer_bits += 8;
+				// BUG missing read bits overflow check
+				if ( byte_index >= n_byte )
+					break;
+			}
+
+			// Copy buffer and set unused bit(s) to zero
+			std::uint64_t const value = buffer & ~( UINT64_MAX << a_bits ); // Zeroes are shifted in, then bit mask is inverted
+
+			// Update buffer
+			// BUG if break above, this could underflow
+			c_buffer_bits -= a_bits;
+			buffer >>= a_bits;
+
+			return static_cast<std::uint32_t>( value );
+		};
+
+	};
 
 	class Write final {
 
@@ -63,9 +110,10 @@ namespace Utility::Bitstream {
 				return;
 
 			// Convert to 64bit, otherwise data can be lost when shifting.
-			// Add the (shifted) new data to the end of the buffer,
-			//   since all unused buffer bits are zero, just add using bitwise OR
-			buffer |= static_cast<std::uint64_t>( a_data ) << c_buffer_bits;
+			// Add the (shifted) new data to the left side of the active bits in the buffer,
+			//   since all unused buffer bits are zero, just add using bitwise OR,
+			//   after unused MSBs of the input have been set to zero (it might contain ones)
+			buffer |= ( static_cast<std::uint64_t>( a_data ) & ~( UINT64_MAX << a_bits ) ) << c_buffer_bits;
 			c_buffer_bits += a_bits;
 
 			// If buffer is empty, it is not associated with a data vector entry,
@@ -100,7 +148,7 @@ namespace Utility::Bitstream {
 				if ( c_buffer_bits ) {
 					// 1-7 bits in buffer
 					std::uint8_t const value = buffer & 0xff;
-					// Add the partial buffer
+					// Add the partial buffer to data
 					data.push_back( value );
 					f_empty_buffer = false;
 				}
