@@ -26,52 +26,132 @@ namespace Utility::Bitstream {
 
 	private:
 
-		std::vector<std::uint8_t> const data;
-		// std::uint64_t const n_data_bits;
+		// Copy of the input data,
+		std::vector<std::uint8_t> data{};
 
-		std::uint32_t const n_byte;
+		// Number of bytes in the data
+		std::uint32_t n_byte{ 0 };
+
+		// Read index of data
 		std::uint32_t byte_index{ 0 };
 
+		// Working data and size.
 		std::uint64_t buffer{ 0 }; // Must have more bits than output data
 		std::uint8_t c_buffer_bits{ 0 };
 
+		// Data from last four bytes, if available (possible stored checksum)
+		std::uint32_t last_four_bytes{ 0 };
+
 	public:
 
-		Read(
-			std::vector<std::uint8_t> const& a_data//,
-			// std::uint64_t const n_data_bits
-		)
-			: data( a_data )
-			// , n_data_bits( n_data_bits )
-			, n_byte( data.size() )
-		{};
+		Read() {};
+
+		bool set_data(
+			std::vector<std::uint8_t> const& a_data,
+			std::uint64_t const n_data_bits
+		) {
+			if ( !a_data.size() || !n_data_bits )
+				return false;
+
+			std::uint8_t const bit_shift = n_data_bits % 8;
+
+			// Check if all n_data_bits are present in a_data : n_data_bits / 8
+			// The above only works if n_data_bits are a multiple of 8,
+			//   if there are "extra" bits left, a one is added : ( n_data_bits % 8 != 0 )
+			if ( a_data.size() != ( n_data_bits / 8 + ( bit_shift != 0 ) ) )
+				return false;
+
+			// Valid input, copy it
+			data = a_data;
+			n_byte = a_data.size();
+
+			// Mask last bits, depending on n_data_bit
+			// modulo = 0 -> mask = 0xff
+			if ( bit_shift )
+				data.back() &= ~( 0xff << bit_shift );
+
+			// Extract last four whole bytes for 32bit checksum,
+			//   although the bitstream might not have it
+			// Checksum extraction needs at least 5 bytes of data
+			if ( n_byte >= 5 ) {
+				// Need 64bits in case of bit shifting, also why 5 bytes are read.
+				std::uint64_t temp{ 0 };
+				std::vector<std::uint8_t> copy( data.end() - 5, data.end() );
+
+				// Make the checksum
+				for ( std::uint8_t i{ 0 }; i < 5; ++i )
+					temp |= static_cast<std::uint64_t>( copy[i] ) << ( i * 8 );
+
+				temp >>= bit_shift;
+
+				last_four_bytes = static_cast<std::uint32_t>( temp & UINT32_MAX );
+			}
+
+			return true;
+		};
 
 		// Returns zeroes if accessing outside scope
-		std::uint32_t bits(
+		std::uint32_t bits_8(
 			std::uint8_t const a_bits
 		) {
-			// No data, or invalid data
+			// No data, or invalid data request
+			if ( a_bits == 0 || a_bits > 8 )
+				return 0;
+
+			return static_cast<std::uint8_t>( Add2Buffer( a_bits ) );
+		};
+		// Returns zeroes if accessing outside scope
+		std::uint32_t bits_16(
+			std::uint8_t const a_bits
+		) {
+			// No data, or invalid data request
+			if ( a_bits == 0 || a_bits > 16 )
+				return 0;
+
+			return static_cast<std::uint16_t>( Add2Buffer( a_bits ) );
+		};
+
+		// Returns zeroes if accessing outside scope
+		std::uint32_t bits_32(
+			std::uint8_t const a_bits
+		) {
+			// No data, or invalid data request
 			if ( a_bits == 0 || a_bits > 32 )
 				return 0;
 
+			return static_cast<std::uint32_t>( Add2Buffer( a_bits ) );
+		};
+
+		// Return the last four bytes from data
+		//  If not available a zero is returned
+		std::uint32_t checksum() const {
+			return last_four_bytes;
+		};
+
+	private:
+
+		// Always return the 64bits buffer after being bit-masked,
+		//   with a mask (limited to the a_bits), hence it is safe
+		//   to be down cast.
+		std::uint64_t Add2Buffer(
+			std::uint8_t const& a_bits
+		) {
 			while ( c_buffer_bits < a_bits ) {
 				// Add shifted byte, then increment byte_index
 				buffer |= static_cast<std::uint64_t>( byte_index < n_byte ? data[byte_index++] : 0 ) << c_buffer_bits;
 				c_buffer_bits += 8;
-				// BUG missing read bits overflow check
-				if ( byte_index >= n_byte )
-					break;
+				// if ( byte_index >= n_byte )
+				// 	break;
 			}
 
 			// Copy buffer and set unused bit(s) to zero
 			std::uint64_t const value = buffer & ~( UINT64_MAX << a_bits ); // Zeroes are shifted in, then bit mask is inverted
 
 			// Update buffer
-			// BUG if break above, this could underflow
 			c_buffer_bits -= a_bits;
 			buffer >>= a_bits;
 
-			return static_cast<std::uint32_t>( value );
+			return value;
 		};
 
 	};
@@ -115,6 +195,9 @@ namespace Utility::Bitstream {
 			//   after unused MSBs of the input have been set to zero (it might contain ones)
 			buffer |= ( static_cast<std::uint64_t>( a_data ) & ~( UINT64_MAX << a_bits ) ) << c_buffer_bits;
 			c_buffer_bits += a_bits;
+
+			// Update total data bit size
+			n_data_bits += a_bits;
 
 			// If buffer is empty, it is not associated with a data vector entry,
 			//   create that connection
