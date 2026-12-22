@@ -27,7 +27,7 @@ namespace Utility::Bitstream {
 	private:
 
 		// Copy of the input data,
-		std::vector<std::uint8_t> data{};
+		std::vector<std::uint8_t>& data;
 
 		// Number of bytes in the data
 		std::uint32_t n_byte{ 0 };
@@ -44,14 +44,15 @@ namespace Utility::Bitstream {
 
 	public:
 
-		Read() {};
-
-		bool set_data(
-			std::vector<std::uint8_t> const& a_data,
+		Read(
+			std::vector<std::uint8_t>& a_data,
 			std::uint64_t const n_data_bits
-		) {
+		)
+			: data( a_data )
+			, n_byte( a_data.size() )
+		{
 			if ( !a_data.size() || !n_data_bits )
-				return false;
+				return;
 
 			std::uint8_t const bit_shift = n_data_bits % 8;
 
@@ -59,11 +60,7 @@ namespace Utility::Bitstream {
 			// The above only works if n_data_bits are a multiple of 8,
 			//   if there are "extra" bits left, a one is added : ( n_data_bits % 8 != 0 )
 			if ( a_data.size() != ( n_data_bits / 8 + ( bit_shift != 0 ) ) )
-				return false;
-
-			// Valid input, copy it
-			data = a_data;
-			n_byte = a_data.size();
+				return;
 
 			// Mask last bits, depending on n_data_bit
 			// modulo = 0 -> mask = 0xff
@@ -86,12 +83,16 @@ namespace Utility::Bitstream {
 
 				last_four_bytes = static_cast<std::uint32_t>( temp & UINT32_MAX );
 			}
-
-			return true;
 		};
 
 		// Returns zeroes if accessing outside scope
-		std::uint32_t bits_8(
+		std::uint32_t byte(
+		) {
+			return static_cast<std::uint8_t>( Add2Buffer( 8 ) );
+		};
+
+		// Returns zeroes if accessing outside scope
+		std::uint8_t bits_8(
 			std::uint8_t const a_bits
 		) {
 			// No data, or invalid data request
@@ -100,8 +101,9 @@ namespace Utility::Bitstream {
 
 			return static_cast<std::uint8_t>( Add2Buffer( a_bits ) );
 		};
+
 		// Returns zeroes if accessing outside scope
-		std::uint32_t bits_16(
+		std::uint16_t bits_16(
 			std::uint8_t const a_bits
 		) {
 			// No data, or invalid data request
@@ -162,7 +164,7 @@ namespace Utility::Bitstream {
 
 		// 8bits is used as it is most convinet to convert to other formats and endian.
 		// Initial data is empty
-		std::vector<std::uint8_t> data{};
+		std::vector<std::uint8_t>& data;
 		// Total number of bits in data
 		std::uint64_t n_data_bits{ 0 };
 
@@ -178,7 +180,11 @@ namespace Utility::Bitstream {
 
 	public:
 
-		Write() {};
+		Write(
+			std::vector<std::uint8_t>& a_data
+		)
+			:data( a_data )
+		{};
 
 		// Add bits to the stream
 		void bits(
@@ -243,9 +249,9 @@ namespace Utility::Bitstream {
 		};
 
 		// Reference access to data.
-		std::vector<std::uint8_t> const& data_access() {
-			return data;
-		};
+		// std::vector<std::uint8_t> const& data_access() {
+		// 	return data;
+		// };
 
 		// Returns the data size in bits.
 		// In bytes this is equal to std::ceil(size/8).

@@ -28,7 +28,11 @@ Load image: :red_square:\
 Prefix code: :red_square:\
 Save image: :red_square:
 
-Bit stream: :yellow_square:
+Bit stream: :yellow_square:\
+Byte stream: :yellow_square:\
+Check sum: :yellow_square:\
+File read: :yellow_square:\
+Deflate: :yellow_square:\
+PNG import: :yellow_square:
 
 Data container: :green_square:\
-Check sum: :green_square:

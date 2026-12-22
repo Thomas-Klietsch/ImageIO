@@ -49,4 +49,20 @@ namespace Utility::Checksum {
 		return result ^ 0xFFFFFFFF;
 	};
 
+	// CRC32 with no lookup table.
+	std::uint32_t CRC32(
+		std::vector<std::uint8_t> const& data
+	) {
+		std::uint32_t result{ 0xFFFFFFFF };
+
+		for ( std::uint32_t i{ 0 }; i < data.size(); ++i ) {
+			std::uint32_t temp = ( result ^ data[i] ) & 0xFF;
+			for ( std::uint8_t k{ 0 }; k < 8; ++k )
+				temp = temp & 1 ? ( temp >> 1 ) ^ 0xEDB88320 : temp >> 1;
+			result = temp ^ ( result >> 8 );
+		}
+
+		return result ^ 0xFFFFFFFF;
+	};
+
 };
