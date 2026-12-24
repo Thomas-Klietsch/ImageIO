@@ -10,9 +10,9 @@ namespace Utility::Bytestream {
 	private:
 
 		std::vector<std::uint8_t>const& data;
-		std::uint64_t const n_data{ 0 };
+		std::size_t const n_data{ 0 };
 
-		std::uint64_t index{ 0 };
+		std::size_t index{ 0 };
 
 	public:
 
@@ -41,7 +41,9 @@ namespace Utility::Bytestream {
 		};
 
 		// Returns 4 bytes, in order data[index+0]...data[index+3]
-		std::uint32_t get_4bytes() {
+		std::uint32_t get_4bytes(
+			[[maybe_unused]] bool const f_big_endian = true // TODO
+		) {
 			if ( index + 4 > n_data ) {
 				index = n_data;
 				return 0; // TODO

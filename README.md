@@ -35,4 +35,4 @@ File read: :yellow_square:\
 Deflate: :yellow_square:\
 PNG import: :yellow_square:
 
-Data container: :green_square:\
+Data container: :green_square:

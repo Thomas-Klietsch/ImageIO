@@ -30,24 +30,46 @@ namespace Archive {
 
 	namespace Deflate {
 
-		bool Decompress(
+		std::vector<std::uint8_t> Decompress(
 			[[maybe_unused]] std::vector<std::uint8_t>& compressed_data,
 			[[maybe_unused]] std::uint64_t const n_data_bits,
-			[[maybe_unused]] bool const f_adler,
-			[[maybe_unused]] std::vector<std::uint8_t>& out_data
+			[[maybe_unused]] bool const f_adler
 		) {
 			Utility::Bitstream::Read bitstream( compressed_data, n_data_bits );
+
+			// Decompressed data
+			std::vector<std::uint8_t> data{};
 
 			std::uint8_t const byte0 = bitstream.byte();
 			std::uint8_t const byte1 = bitstream.byte();
 			// Check if header is valid. Must be a multiple of 31
 			if ( ( ( ( static_cast<std::uint16_t>( byte0 ) << 8 ) + byte1 ) % 31 ) != 0 ) {
 				journal.error( "LZ77 header is not valid for PNG/Deflate." );
-				return false;
+				return data;
 			}
 
-			// DEV
-			return false;
+			// CMF
+			// bits 0 to 3   CM      Compression method
+			// bits 4 to 7   CINFO   Compression info
+			std::uint8_t const CM = byte0 & 0x0f; // 8= "deflate" compression (PNG & gzip), with a window up to 32k, 0-7 are reserved
+			std::uint8_t const CINFO = ( byte0 >> 4 ) & 0x0f; // CM=8 -> base2 log of window size, minus 8. 7->32k window size
+			if ( CM != 8 || CINFO > 7 ) { // CINFO > 7 is not supported in specs
+				journal.error( "LZ77 CM+CINFO." );
+				return data;
+			}
+
+			// FLG
+			// bits 0 to 4   FCHECK( check bits for CMF and FLG )
+			// bit    5      FDICT( preset dictionary )
+			// bits 6 to 7   FLEVEL( compression level )
+
+			// For PNG, FDICT is not set
+			if ( ( byte1 & 0x20 ) != 0 ) {
+				journal.error( "LZ77 FDICT set." );
+				return data;
+			}
+
+			return data;
 		};
 
 	};

@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "../../archive/deflate.hpp"
 #include "../../utility/byte_stream.hpp"
 #include "../../utility/checksum.hpp"
 #include "../../utility/convert.hpp"
@@ -72,7 +73,7 @@ namespace Image::Format::PNG {
 	) {
 		Utility::Bytestream::Read bytestream( data );
 
-		// Validate header
+		// Validate signature/header
 		if ( bytestream.get_4bytes() != 0x89504e47 ) { // 0x89 PNG
 			journal.error( "PNG: Header (mime) error" );
 			return false;
@@ -82,24 +83,161 @@ namespace Image::Format::PNG {
 			return false;
 		}
 
-		// First chunk must be IHDR
+		// First chunk _must_ be IHDR
+
+		// Check chunk size
+		// TODO check if it is fixed at 0x0d
 		if ( bytestream.get_4bytes() != 0x0d ) {
 			journal.error( "PNG: Invalid IHDR size" );
 			return false;
 		}
+
+		// Get chunk type
 		std::vector<std::uint8_t> chunk_type = bytestream.bytes( 4 );
-		if ( Utility::Convert::ToUint32( chunk_type, true ) != ChunkType::IHDR ) {
+		// Check chunk type
+		if ( Utility::Convert::ToUint32( chunk_type, 0, true ) != ChunkType::IHDR ) {
 			journal.error( "PNG: Invalid IHDR type" );
 			return false;
 		}
+		// Get chunk data
 		std::vector<std::uint8_t> ihdr_data = bytestream.bytes( 0x0d );
-		std::uint32_t const crc = bytestream.get_4bytes();
+		// Get chunk CRC32
+		std::uint32_t const chunk_crc = bytestream.get_4bytes();
+		// CRC32 is calculated from chunk type + chunk data
 		std::vector<std::uint8_t> crc_data = chunk_type;
 		crc_data.insert( crc_data.end(), ihdr_data.begin(), ihdr_data.end() );
-		if ( Utility::Checksum::CRC32( crc_data ) != crc ) {
+		// Validate CRC32 checksum
+		if ( Utility::Checksum::CRC32( crc_data ) != chunk_crc ) {
 			journal.error( "PNG: Invalid IHDR CRC32 checksum" );
 			return false;
 		}
+
+		std::uint32_t const image_width = Utility::Convert::ToUint32( ihdr_data, 0 );
+		std::uint32_t const image_height = Utility::Convert::ToUint32( ihdr_data, 4 );
+		if ( image_width == 0 || image_height == 0 ) {
+			journal.error( "PNG: Invalid image size" );
+			return false;
+		}
+
+		std::uint8_t const bit_depth = ihdr_data[8];
+		// Check if bit depth is a power of 2
+		if ( !( ihdr_data[8] && !( bit_depth & ( bit_depth - 1 ) ) ) ) {
+			journal.error( "PNG: Invalid bit depth" );
+			return false;
+		}
+
+		std::uint8_t const colour_type = ihdr_data[9];
+		if ( colour_type == 1 || colour_type > 6 ) {
+			journal.error( "PNG: Invalid colour type" );
+			return false;
+		}
+		// enum ColourType : std::uint8_t
+		// {
+		// 	GreyScale = 0, // 1,2,4,8,16
+		// 	TrueColour = 2, // 8,16
+		// 	Indexed = 3, // 1,2,4,8, PLTE chunk required
+		// 	GreyScaleAlpha = 4, // 8,16
+		// 	TrueColourAlpha = 6, // 8,16
+		// };
+
+		// Check compression method
+		if ( ihdr_data[10] != 0 ) {
+			journal.error( "PNG: Unknown compression method" );
+			return false;
+		}
+
+		// Check for (standard) PNG filters
+		if ( ihdr_data[11] != 0 ) {
+			journal.error( "PNG: Unknown filter method" );
+			return false;
+		}
+
+		// Check for interlace, and method: 0 none, 1 Adam7
+		if ( ihdr_data[12] > 1 ) {
+			journal.error( "PNG: Unknown interlace method" );
+			return false;
+		}
+		[[maybe_unused]] bool const f_interlace = ihdr_data[12] > 0; // TODO
+
+		// Always used, as such size is always non-zero
+		std::vector<std::uint8_t> compressed_data;
+
+		// // Indexed image
+		// struct RGB
+		// {
+		// 	std::uint8_t red{ 0 };
+		// 	std::uint8_t green{ 0 };
+		// 	std::uint8_t blue{ 0 };
+		// };
+		// std::vector<RGB> palette;
+
+		// Process remaining chunks
+		while ( !bytestream.end() ) {
+			// Grab a PNG chunk
+			std::uint32_t const chunk_length = Utility::Convert::ToUint32( bytestream.bytes( 4 ) );
+			if ( chunk_length > 32768 ) {
+				journal.error( "PNG chunk length too large" );
+				return false;
+			}
+			std::vector<std::uint8_t> const chunk_type = bytestream.bytes( 4 );
+			std::vector<std::uint8_t> const chunk_data = bytestream.bytes( chunk_length );
+			std::uint32_t const chunk_crc = Utility::Convert::ToUint32( bytestream.bytes( 4 ) );
+			// CRC32 is calculated from chunk type + chunk data
+			std::vector<std::uint8_t> crc_data = chunk_type;
+			crc_data.insert( crc_data.end(), chunk_data.begin(), chunk_data.end() );
+			if ( Utility::Checksum::CRC32( crc_data ) != chunk_crc ) {
+				journal.error( "PNG has invalid CRC32 checksum" );
+				return false;
+			}
+
+			if ( Utility::Convert::ToUint32( chunk_type ) == ChunkType::IEND )
+				break; // TODO check if it is at the end of file
+
+			switch ( Utility::Convert::ToUint32( chunk_type ) ) {
+				case ChunkType::IHDR: {
+					journal.error( "PNG: More than one IHDR chunk" );
+					return false;
+				}
+				case ChunkType::IDAT: {
+					compressed_data.insert( compressed_data.end(), chunk_data.begin(), chunk_data.end() );
+					break;
+				}
+				case ChunkType::PLTE: {
+					std::uint32_t const palette_entries = chunk_length / 3;
+					if ( ( chunk_length % 3 > 0 ) || ( palette_entries > 256 ) ) {
+						journal.error( "PNG has invalid palette size" );
+						return false;
+					}
+
+					// for ( std::uint32_t i{ 0 }; i < palette_entries; ++i )
+					// 	palette.push_back( RGB( chunk_data[i * 3], chunk_data[i * 3 + 1], chunk_data[i * 3 + 2] ) );
+
+					break;
+				}
+				default: {
+					// TODO support more chunk types
+					break;
+				}
+			};
+
+		}
+
+		if ( compressed_data.size() < 5 ) { // TODO magic constant
+			journal.error( "No PNG/IDAT data" );
+			return false;
+		}
+
+		std::vector< std::uint8_t > decompressed_data
+			= Archive::Deflate::Decompress( compressed_data, compressed_data.size() * 8, true );
+		if ( !decompressed_data.size() ) {
+			journal.error( "Invalid PNG data from deflate" );
+			return false;
+		}
+
+		// Data is no longer needed, clear it
+		std::vector<std::uint8_t>().swap( compressed_data );
+
+		// ***************************************
 
 		// DEV
 		return false;
