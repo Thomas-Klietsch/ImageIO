@@ -20,6 +20,7 @@
 
 #include "../journal.hpp"
 
+#include "../prefix_code/huffman.hpp"
 #include "../utility/bit_stream.hpp"
 #include "../utility/checksum.hpp"
 
@@ -28,6 +29,7 @@
 
 namespace Archive {
 
+	// TODO combine with LZ77?
 	namespace Deflate {
 
 		std::vector<std::uint8_t> Decompress(
@@ -68,6 +70,9 @@ namespace Archive {
 				journal.error( "LZ77 FDICT set." );
 				return data;
 			}
+
+			// DEV
+			PrefixCode::Huffman::Fixed huff( bitstream );
 
 			return data;
 		};
