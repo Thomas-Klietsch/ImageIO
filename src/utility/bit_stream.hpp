@@ -29,6 +29,8 @@ namespace Utility::Bitstream {
 		// Copy of the input data,
 		std::vector<std::uint8_t>& data;
 
+		std::uint64_t const n_data_bits;
+
 		// Number of bytes in the data
 		std::uint32_t n_byte{ 0 };
 
@@ -49,6 +51,7 @@ namespace Utility::Bitstream {
 			std::uint64_t const n_data_bits
 		)
 			: data( a_data )
+			, n_data_bits( n_data_bits )
 			, n_byte( a_data.size() )
 		{
 			if ( !a_data.size() || !n_data_bits )
@@ -75,9 +78,9 @@ namespace Utility::Bitstream {
 				std::uint64_t temp{ 0 };
 				std::vector<std::uint8_t> copy( data.end() - 5, data.end() );
 
-				// Make the checksum
+				// Extract the checksum (big endian)
 				for ( std::uint8_t i{ 0 }; i < 5; ++i )
-					temp |= static_cast<std::uint64_t>( copy[i] ) << ( i * 8 );
+					temp |= static_cast<std::uint64_t>( copy[i] ) << ( 32 - i * 8 );
 
 				temp >>= bit_shift;
 
@@ -91,8 +94,9 @@ namespace Utility::Bitstream {
 			return static_cast<std::uint8_t>( Add2Buffer( 8 ) );
 		};
 
-		// Returns zeroes if accessing outside scope
-		std::uint8_t bits_8(
+		// Returns zeroes if accessing outside scope.
+		// Primary access method, so not given a special suffix
+		std::uint8_t bits(
 			std::uint8_t const a_bits
 		) {
 			// No data, or invalid data request
@@ -122,6 +126,10 @@ namespace Utility::Bitstream {
 				return 0;
 
 			return static_cast<std::uint32_t>( Add2Buffer( a_bits ) );
+		};
+
+		bool end() const {
+			return byte_index * 8 + c_buffer_bits >= n_data_bits;
 		};
 
 		// Return the last four bytes from data

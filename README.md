@@ -36,3 +36,7 @@ Deflate: :yellow_square:\
 PNG import: :yellow_square:
 
 Data container: :green_square:
+
+Git note, delete last commit:
+git reset --soft HEAD^
+git push origin +main
