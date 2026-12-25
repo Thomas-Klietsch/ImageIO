@@ -17,6 +17,8 @@ namespace PrefixCode {
 		// Encode a symbol to a bitstream
 		// TODO virtual void encode( std::uint16_t const symbol ) = 0;
 
+		virtual bool is_valid() const = 0;
+
 	};
 
 };
